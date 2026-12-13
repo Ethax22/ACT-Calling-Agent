@@ -133,6 +133,23 @@ def locked_out(con, caller) -> bool:
     return n >= MAX_FAILS_PER_HOUR
 
 
+def reg_locked_out(con, reg: str) -> bool:
+    """3 failed tries on one register number in an hour, from any phone. Replaces the caller-ID
+    gate for students: without it, guessing dates of birth from many numbers would not be slowed down.
+    Cost: someone can lock a student out for an hour by failing on purpose."""
+    if not reg:
+        return False
+    n = con.execute("""SELECT COUNT(*) FROM audit WHERE reg_no=? AND result='verification_failed'
+                       AND ts > datetime('now','-1 hour')""", (reg,)).fetchone()[0]
+    return n >= MAX_FAILS_PER_HOUR
+
+
+def left_college(con, reg: str) -> bool:
+    """The register number has contact rows and none of them is active (the student left)."""
+    rows = con.execute("SELECT active FROM contacts WHERE reg_no=?", (reg,)).fetchall()
+    return bool(rows) and not any(r["active"] for r in rows)
+
+
 def find_contact(con, caller) -> dict | None:
     """The caller's contact record: a student or parent from `contacts`, or a faculty member from
     `faculty` (faculty rows left in `contacts` from the old one-class layout are ignored)."""
@@ -166,7 +183,10 @@ def identify(body: IdentifyIn):
     c = find_contact(con, body.caller_number)
     if not c:
         return {"status": "unknown", "role": "unknown"}
-    return {"status": "known", "role": c["role"], "first_name": c["name"].split()[0]}
+    # A parent contact is stored as "Parent of <student>": the parent's own name is not known, so no
+    # first name is given (the agent would otherwise say "Hi Parent").
+    first = "" if c["role"] == "parent" else c["name"].split()[0]
+    return {"status": "known", "role": c["role"], "first_name": first}
 
 
 # ---------------------------------------------------------------- student / parent
@@ -221,7 +241,10 @@ def _att_speech(con, reg, subject):
 @app.post("/student", dependencies=[Depends(require_key)])
 def student(body: StudentIn):
     con = db()
+    # The calling number is NOT a gate here (2026-10-23): the register number and date of birth
+    # are the two factors, from any phone. A matched contact only adds its role to the audit row.
     c = find_contact(con, body.caller_number)
+    role = c["role"] if c else "unknown"
     reg = re.sub(r"\D", "", body.reg_no)
     # The voice agent must fill every field, so treat filler words as "not given" and unknown topics as "both".
     if body.subject.strip().lower() in ("", "none", "all", "any", "na", "n/a", "null", "nil", "no", "-", "everything"):
@@ -229,17 +252,13 @@ def student(body: StudentIn):
     body.topic = body.topic.strip().lower()
     if body.topic not in ("marks", "attendance", "both"):
         body.topic = "both"
-    if not c or c["role"] not in ("student", "parent"):
-        audit(con, body.caller_number, "unknown" if not c else c["role"], reg, body.topic, "not_authorised")
-        return {"status": "not_authorised", "speech": "I can only share academic details with registered students and parents."}
-    if locked_out(con, body.caller_number):
-        audit(con, body.caller_number, c["role"], reg, body.topic, "locked_out")
+    if locked_out(con, body.caller_number) or reg_locked_out(con, reg):
+        audit(con, body.caller_number, role, reg, body.topic, "locked_out")
         return {"status": "locked", "speech": "I can't verify this right now. Please contact the department office."}
-    # a student/parent may only ask about the one reg number linked to their contact record
     ver = con.execute("SELECT dob FROM verification WHERE reg_no=?", (reg,)).fetchone()
-    ok = reg == c["reg_no"] and ver is not None and norm_dob(body.date_of_birth) == ver["dob"]
+    ok = bool(reg) and ver is not None and norm_dob(body.date_of_birth) == ver["dob"] and not left_college(con, reg)
     if not ok:
-        audit(con, body.caller_number, c["role"], reg, body.topic, "verification_failed")
+        audit(con, body.caller_number, role, reg, body.topic, "verification_failed")
         return {"status": "verification_failed",
                 "speech": "Sorry, I couldn't verify those details. Please check the register number and date of birth and try again."}
     who = con.execute("SELECT name FROM students WHERE reg_no=?", (reg,)).fetchone()
@@ -249,7 +268,7 @@ def student(body: StudentIn):
         parts.append(_marks_speech(con, reg, body.subject))
     if body.topic in ("attendance", "both"):
         parts.append(_att_speech(con, reg, body.subject))
-    audit(con, body.caller_number, c["role"], reg, body.topic, "ok")
+    audit(con, body.caller_number, role, reg, body.topic, "ok")
     return {"status": "ok", "student_name": name, "speech": f"For {name}. " + " ".join(parts)}
 
 

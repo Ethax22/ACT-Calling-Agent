@@ -30,18 +30,15 @@ cd C:\ACT-Calling-Agent\phone-agent
 
 The keys come from `C:\ACT-Calling-Agent\.env` (and `voice-pipeline\.env` for anything missing). If a port says "address already in use", an older copy is still running: close its window.
 
-## Caller numbers
+## Caller numbers and data
 
-| Caller number | Who the agent thinks you are | Use it for |
-|---|---|---|
-| 9000000001 | student (Abinaya A) | attendance (she has no marks in the test data). Register number 312823104004, date of birth 12-04-2005 |
-| 9000000002 | parent of Abinaya | same records as the student |
-| 9000000003 | student (Aaron Prince R) | marks and attendance. Register number 312825104001, date of birth 01-01-2007 |
-| 9000000004 | faculty, faculty ID **FAC1001** | in charge of two classes: CSE 2023 A (attendance only in the test data) and ECE 2025 A (marks only). The bot lists both and asks which |
-| 9000000006 | faculty, faculty ID **FAC1002** | in charge of one class, CSE 2025 A (marks only): answered without asking which class |
-| anything else, e.g. 9111111111 | unknown caller | general questions, refusal of records, transfer, leads |
+`erp-lookup/erp.db` holds the **real first-year data** (batch 2026): students with their dates of birth, IA TEST-1 and IA TEST-2 marks, and attendance for 06-07-2026 to 12-12-2026. The sheet's phone numbers are loaded as **parent** contacts. There are **no fake contacts and no faculty** in it any more.
 
-The faculty rows come from `python load_contacts.py --fake` (in `erp-lookup`); run it again if 9000000004 is treated as an unknown caller. Three wrong dates of birth (or faculty IDs) in an hour lock that number (it then says it cannot verify right now). To unlock the fake test numbers: `python -I -X utf8 -c "import sqlite3; c=sqlite3.connect(r'C:\ACT-Calling-Agent\erp-lookup\erp.db'); c.execute(\"delete from audit where caller like '90000000%' and result in ('verification_failed','locked_out')\"); c.commit()"`
+- **Any number works for records.** Marks and attendance need the student's **register number and date of birth**; the calling number only gives the role. Type any number in the Caller box (for example 9111111111 for an unknown caller).
+- **To be recognised as a parent**, type that parent's number from the sheet. The bot then knows the role but has no first name for a parent.
+- **Pick a student to test with.** This prints one real student's register number and date of birth on your screen only (use a student you are allowed to look at): `python -I -X utf8 -c "import sqlite3; c=sqlite3.connect(r'C:\ACT-Calling-Agent\erp-lookup\erp.db'); print(c.execute(\"select s.reg_no, s.name, s.programme, v.dob from students s join verification v using(reg_no) where s.programme='CSE' limit 1\").fetchone())"` (the date of birth is printed as DDMMYYYY). The EEE department has no attendance file, so EEE students hear marks only. Students absent for a whole test hear "absent for the test".
+- **Faculty cannot be tried by voice yet:** no faculty list is loaded. `erp-lookup/test_api.py` covers the faculty rules with made-up data. Once you have `faculty.csv` and `faculty_classes.csv`, load them with `python load_contacts.py --faculty faculty.csv faculty_classes.csv` (in `erp-lookup`). Never run `load_contacts.py --fake` on the real database; it now refuses unless `ERP_DB` names a copy.
+- Three wrong dates of birth on one register number in an hour lock it (it then says it cannot verify right now). To unlock after testing: `python -I -X utf8 -c "import sqlite3; c=sqlite3.connect(r'C:\ACT-Calling-Agent\erp-lookup\erp.db'); c.execute(\"delete from audit where result in ('verification_failed','locked_out')\"); c.commit()"`
 
 ## What to try, and what you should see
 
@@ -55,9 +52,9 @@ The faculty rows come from `python load_contacts.py --fake` (in `erp-lookup`); r
 
 **Interrupting.** Talk over a long answer; it should stop within about a second. Say only "okay" while it talks; it keeps going. (Final tuning waits for the real phone.)
 
-**Records** (9000000003): "I want to know my marks" -> register number -> date of birth -> it reads the marks. Wrong date of birth: "could not verify"; three wrong tries: "cannot verify right now". An unknown number asking for marks is refused and offered the reception. Marks are announced as "Internal Assessment Test 1".
+**Records** (any caller number, a student picked as above): "I want to know my marks" -> register number -> date of birth -> it reads the marks (the newest test, "Internal Assessment Test 2") and, if you asked for both, attendance. Wrong date of birth: "could not verify"; three wrong tries: "cannot verify right now". The same flow works on the website: the typed chat and "Let's Talk" ask for the same two details.
 
-**Faculty** (9000000004): "Which students in my class are below 75 percent attendance?" -> it asks for your faculty ID -> say "FAC 1001" -> it reads it back ("F A C 1 0 0 1, is that right?") -> "yes" -> it lists your two classes -> "the CSE one" -> the names below 75%. Ask "latest internal assessment result for my ECE class" for the marks summary. 9000000006 with FAC1002 gets its one class straight away. A wrong ID: "couldn't verify"; three wrong tries lock the number like a wrong date of birth.
+**Faculty** (only once a faculty list is loaded, see above): "Which students in my class are below 75 percent attendance?" -> it asks for your faculty ID -> it reads it back letter by letter ("F A C 1 0 0 1, is that right?") -> "yes" -> it lists your classes if you have more than one -> you pick one -> the names below 75%. "Latest internal assessment result for my ECE class" gives the marks summary. A wrong ID: "couldn't verify"; three wrong tries lock the number like a wrong date of birth.
 
 **Leads.** As an unknown caller say you want to join computer science, give a name and a ten-digit number. It reads the number back digit by digit; say "yes". It thanks you and a row appears in the leads Sheet with source `phone`. (On the website chat the same flow saves with source `chat`.) Delete test rows afterwards.
 
@@ -83,6 +80,6 @@ cd C:\ACT-Voice-Assistant\rag-backend;         .\venv\Scripts\python.exe -m pyte
 cd C:\ACT-Voice-Assistant\voice-pipeline;      .\venv\Scripts\python.exe -m pytest tests -p no:cacheprovider
 ```
 
-Live scripts (need the three services running; they call the real vendors and some write real rows):
+Live scripts (need the three services running; they call the real vendors and some write real rows). The records ones use ONE REAL student: by default the first register number of CSE section A, or the one you name with `$env:LIVE_TEST_REG = "<register number>"` (use a student who agrees: the details go to Sarvam and Cartesia and into the call logs; the wrong-date-of-birth dialog locks that student for an hour and only runs with `LIVE_TEST_LOCKOUT=1`; faculty dialogs are skipped until a faculty list is loaded):
 `phone-agent\live\records_dialogs.py` (typed callers against the real model; `LIVE_LEAD_TEST=1` also saves a lead),
 `phone-agent\live\voice_calls.py <end-call|transfer|quiet|cap|records>` (spoken callers; start the phone agent with `PHONE_BACKGROUND=off` for these).

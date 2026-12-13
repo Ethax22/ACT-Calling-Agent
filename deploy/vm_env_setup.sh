@@ -39,5 +39,10 @@ set_key "$CA/.env" ENABLE_TEST_PAGE "1"   # nginx puts a password on /test
 set_key "$VA/rag-backend/.env" GOOGLE_SERVICE_ACCOUNT_JSON "$SA"
 set_key "$VA/voice-pipeline/.env" RAG_BACKEND_PUBLIC_URL "http://127.0.0.1:8000"
 
+# The website bot's marks and attendance lookups: rag-backend asks the erp-lookup on this VM, with its key.
+ERP_KEY="$(grep -E '^ERP_API_KEY=' "$CA/erp-lookup/.env" | head -1 | cut -d= -f2-)"
+set_key "$VA/rag-backend/.env" ERP_URL "http://127.0.0.1:8100"
+[ -n "$ERP_KEY" ] && set_key "$VA/rag-backend/.env" ERP_API_KEY "$ERP_KEY"
+
 echo "OK: .env paths set for this VM"
 grep -E '^(VOICE_PIPELINE_DIR|GOOGLE_SERVICE_ACCOUNT_JSON|RAG_BACKEND_PUBLIC_URL|ERP_URL|ENABLE_TEST_PAGE|PHONE_BACKGROUND)=' "$CA/.env"

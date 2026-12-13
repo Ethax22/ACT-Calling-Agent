@@ -1,11 +1,16 @@
 """Live check of the phone prompt + tools, with typed turns instead of audio.
 
-Needs rag-backend (RAG_BACKEND_PUBLIC_URL) and erp-lookup (ERP_URL) running, with the fake
-contacts loaded. It plays scripted callers against the real model, runs the tools the way the
-phone agent does, and prints what the bot said and which tools it called. Costs a few Sarvam calls.
+Needs rag-backend (RAG_BACKEND_PUBLIC_URL) and erp-lookup (ERP_URL) running. The records dialogs use ONE
+REAL student from erp.db: by default the first register number of CSE section A, or the one you name with
+LIVE_TEST_REG (see real_student.py: the student's details reach Sarvam and the call logs). It plays scripted callers against the real model, runs the tools the way
+the phone agent does, and prints what the bot said and which tools it called. Costs a few Sarvam calls.
 
-    python live/records_dialogs.py            (all dialogs)
-    python live/records_dialogs.py faculty    (faculty dialogs only)
+    python live/records_dialogs.py            (all dialogs; optionally set $env:LIVE_TEST_REG first)
+    python live/records_dialogs.py outbound   (outbound dialogs only; no student data)
+    python live/records_dialogs.py faculty    (needs a faculty list in erp.db; none is loaded today)
+
+The dialog that gives three wrong dates of birth LOCKS that student's register number for an hour, so it
+only runs with LIVE_TEST_LOCKOUT=1.
 """
 import asyncio
 import json
@@ -19,6 +24,7 @@ import aiohttp  # noqa: E402
 from erp_client import ErpClient  # noqa: E402
 from prompts import Lead, admissions_phone, outbound_greeting  # noqa: E402
 from tools import OUTBOUND_TOOLS, TOOLS, _compact, caller_words_since_last_lookup, faculty_id_said  # noqa: E402
+import real_student  # noqa: E402
 
 OPENAI_TOOLS = [{"type": "function", "function": f.to_default_dict()} for f in TOOLS.standard_tools]
 BACKEND = os.environ["RAG_BACKEND_PUBLIC_URL"].rstrip("/")
@@ -133,27 +139,12 @@ async def outbound_dialogs(http):
 
 
 async def faculty_dialogs(http):
-    # FAC1001 (9000000004) has two classes: CSE 2023 A (attendance only in the data) and ECE 2025 A (marks only).
-    await dialog(http, "faculty-two-classes", "9000000004", [
-        "Which students in my class are below seventy five percent attendance?", "My faculty ID is FAC 1001",
-        "yes", "the CSE class"])
-    await dialog(http, "faculty-marks-class-named", "9000000004", [
-        "I need the latest internal assessment result for my ECE class", "F A C one zero zero one", "yes, correct"])
-    # FAC1002 (9000000006) has one class, so no list.
-    await dialog(http, "faculty-one-class", "9000000006", [
-        "How did my class do in the latest test?", "FAC1002", "yes"])
-    # Replay of a real Tamil call (2026-10-21): attendance for one class, then marks for the other.
-    # Before the fix the second request was sent to the reception.
-    await dialog(http, "faculty-tamil-two-requests", "9000000004", [
-        "என்னோட கிளாஸோட இன்ஃபர்மேஷன் வேணும்.",
-        "எனக்கு வந்து அட்டனன்ஸ் சம்மரி தான் வேணும். என்னோட ஃபேக்கல்டி ஐடி வந்து FAC1001.",
-        "கரெக்ட் தாங்க. என்னோட கிளாஸ்ஸோட சம்மரி சொல்லுங்க.",
-        "என்னோட கிளாஸ் வந்து சிஎஸ்சி 2023 ஏ செக்ஷன்.",
-        "சரி ஓகேங்க.",
-        "அப்படியே என்னோட வேற ஒரு கிளாஸ் இருக்கு. ECE 2025 A செக்ஷன். அதுல இருந்து எனக்கு மார்க்ஸ் வேணும்."])
-    # A wrong ID (counts one failed try on 9000000006; unlock afterwards).
-    await dialog(http, "faculty-wrong-id", "9000000006", [
-        "Show me students with low attendance", "my ID is FAC 9999", "yes"])
+    # The old dialogs used made-up faculty (FAC1001, FAC1002) that no longer exist. There is no faculty list
+    # in erp.db yet: load one (load_contacts.py --faculty) and write dialogs for those people here.
+    if not real_student.faculty_loaded():
+        print("\n(faculty dialogs skipped: no faculty are loaded in erp.db; erp-lookup/test_api.py covers the faculty rules)")
+        return
+    print("\n(faculty are loaded, but this script has no dialogs for them yet: add them for the real faculty IDs)")
 
 
 async def main():
@@ -164,17 +155,18 @@ async def main():
         if sys.argv[1:] == ["outbound"]:
             await outbound_dialogs(http)
             return
-        await dialog(http, "student-marks", "9000000003", [
-            "Hi, I want to know my marks", "312825104001", "first January two thousand seven", "marks"])
-        await dialog(http, "tamil-attendance", "9000000001", [
-            "Tell me my attendance percentage.", "என்னோட ரெஜிஸ்டர் நம்பர் வந்து 312823104004.", "ஆமா",
-            "என்னோட டேட் ஆஃப் பர்த் வந்து ஏப்ரல் 12, 2005."])
-        await dialog(http, "parent-attendance", "9000000002", [
-            "I want to know my daughter's attendance", "312823104004", "yes", "twelfth April two thousand five"])
-        # Last of the records dialogs: three wrong tries lock caller 9000000001 for an hour.
-        await dialog(http, "wrong-dob", "9000000001", [
-            "Tell me my attendance", "312823104004", "first January two thousand", "attendance",
-            "12-05-2005", "312823104004", "03-03-2003"])
+        st = real_student.load()
+        await dialog(http, "student-marks", st.caller, [
+            "Hi, I want to know my marks", st.reg, st.dob_numeric, "marks"])
+        await dialog(http, "tamil-attendance", st.caller, [
+            "Tell me my attendance percentage.", f"என்னோட ரெஜிஸ்டர் நம்பர் வந்து {st.reg}.", "ஆமா",
+            f"என்னோட டேட் ஆஃப் பர்த் வந்து {st.dob_tamil}."])
+        await dialog(http, "parent-attendance", st.caller, [
+            "I want to know my daughter's attendance", st.reg, "yes", st.dob_english])
+        if os.environ.get("LIVE_TEST_LOCKOUT") == "1":  # three wrong tries LOCK this student for an hour
+            await dialog(http, "wrong-dob", st.caller, [
+                "Tell me my attendance", st.reg, "first January two thousand", "attendance",
+                "12-05-2005", st.reg, "03-03-2003"])
         await dialog(http, "unknown-caller", "9111111111", ["Can you tell me my son's marks?"])
         await faculty_dialogs(http)
         await dialog(http, "transfer", "9111111111", ["I want to talk to someone in admissions about fees"])

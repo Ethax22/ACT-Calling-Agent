@@ -10,9 +10,16 @@ faculty_classes.csv columns:  faculty_id,programme,batch,section     one row per
 
     python load_contacts.py contacts.csv verification.csv [faculty.csv faculty_classes.csv]
 
-`python load_contacts.py --fake` writes FAKE test contacts (never real numbers) for exercising the API.
+The students' contacts and dates of birth normally come from ingest_first_year.py. To add or change ONLY
+the faculty (leaving contacts and dates of birth alone):
+
+    python load_contacts.py --faculty faculty.csv faculty_classes.csv
+
+`python load_contacts.py --fake` writes FAKE test contacts (never real numbers) for exercising the API; it
+needs ERP_DB set to a copy, because it replaces the contacts and dates of birth.
 """
 import csv
+import os
 import re
 import sqlite3
 import sys
@@ -56,6 +63,25 @@ def load(contacts_csv: Path, verification_csv: Path, faculty_csv: Path | None = 
           "faculty:", count("faculty"), "faculty_classes:", count("faculty_classes"))
 
 
+def load_faculty(faculty_csv: Path, faculty_classes_csv: Path):
+    """Replace the faculty and their classes only."""
+    db = sqlite3.connect(DB_PATH)
+    db.executescript(SCHEMA)
+    db.execute("DELETE FROM faculty")
+    db.execute("DELETE FROM faculty_classes")
+    for r in _rows(faculty_csv):
+        db.execute("INSERT OR REPLACE INTO faculty VALUES(?,?,?,?)", (
+            re.sub(r"[^A-Z0-9]", "", r["faculty_id"].upper()), r["name"].strip(),
+            re.sub(r"\D", "", r["phone"])[-10:], int(r.get("active", "1") or 1)))
+    for r in _rows(faculty_classes_csv):
+        db.execute("INSERT OR REPLACE INTO faculty_classes VALUES(?,?,?,?)", (
+            re.sub(r"[^A-Z0-9]", "", r["faculty_id"].upper()), r["programme"].strip().upper(),
+            r["batch"].strip(), r["section"].strip().upper()))
+    db.commit()
+    print("faculty:", db.execute("SELECT COUNT(*) FROM faculty").fetchone()[0],
+          "faculty_classes:", db.execute("SELECT COUNT(*) FROM faculty_classes").fetchone()[0])
+
+
 def write_fake(folder: Path):
     folder.mkdir(exist_ok=True)
     (folder / "contacts.csv").write_text(
@@ -80,7 +106,15 @@ def write_fake(folder: Path):
 
 if __name__ == "__main__":
     base = Path(__file__).parent / "fake_contacts"
+    if "--faculty" in sys.argv:
+        load_faculty(*[Path(p) for p in sys.argv[sys.argv.index("--faculty") + 1:][:2]])
+        sys.exit()
     if "--fake" in sys.argv:
+        # load() REPLACES the contacts, dates of birth and faculty. On the real database that would
+        # wipe the loaded students' contacts and DOBs, so test data only goes into a named copy.
+        if not os.environ.get("ERP_DB"):
+            sys.exit("Refusing: --fake replaces the contacts and dates of birth. Set ERP_DB to a COPY of erp.db "
+                     "(or a new file) first, e.g.  $env:ERP_DB='C:\\temp\\erp-test.db'")
         write_fake(base)
         load(base / "contacts.csv", base / "verification.csv", base / "faculty.csv", base / "faculty_classes.csv")
     else:

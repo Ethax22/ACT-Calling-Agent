@@ -9,7 +9,7 @@ checks:
              (start the server with PHONE_NUDGE_SECS=3)
   cap        caller says nothing; the call ends at the time limit
              (start the server with CALL_MAX_MINUTES=0.4 PHONE_NUDGE_SECS=100)
-  records    registered student asks for marks by voice (caller 9000000003)
+  records    a student asks for marks by voice: a REAL student (default: first register number of CSE A; or LIVE_TEST_REG; see real_student.py)
 
 Uses the website scenario harness's synthetic caller voice and costs a few vendor calls.
 """
@@ -81,7 +81,12 @@ async def main():
     ap.add_argument("--url", default="ws://127.0.0.1:8002")
     a = ap.parse_args()
     async with aiohttp.ClientSession() as http:
-        caller = "9000000003" if a.check == "records" else "9111111111"
+        student = None
+        if a.check == "records":
+            import real_student
+
+            student = real_student.load()
+        caller = student.caller if student else "9111111111"
         extra = ("&direction=outbound&lead_name=Ravi&lead_course=B.E.%20Computer%20Science"
                  "&enquiry_source=our%20website&enquiry_date=recently") if a.check.startswith("outbound") else ""
         call = await open_call(a.url, "9876543210" if extra else caller, extra)
@@ -114,8 +119,8 @@ async def main():
             print(f"call closed by server: {closed is not None}")
         elif a.check == "records":
             await say(http, call, "I would like to know my marks please.", wait_reply=True)
-            await say(http, call, "My register number is three one two eight two five one zero four double zero one", wait_reply=True)
-            await say(http, call, "My date of birth is first January two thousand seven", wait_reply=True)
+            await say(http, call, f"My register number is {student.reg_spoken}", wait_reply=True)
+            await say(http, call, f"My date of birth is {student.dob_english}", wait_reply=True)
             print(f"total bot audio {audio_seconds(call):.1f}s")
         await call.close()
         await asyncio.sleep(2)
