@@ -17,7 +17,11 @@ from conversation_logger import LOGS_DIR, _session_dir
 
 import sentiment
 
-CALL_ID = re.compile(r"phone-[A-Za-z0-9_-]{4,100}")
+# Any id that is a plain folder name: phone calls ("phone-..."), website voice calls (a hex id) and
+# typed chats (the widget's session id). Nothing with a slash or dot can ask for a path.
+CALL_ID = re.compile(r"[A-Za-z0-9_-]{4,128}")
+# Typed-chat transcripts are written by rag-backend, next to its own code; calls by voice-pipeline.
+CHAT_LOGS_DIR = sentiment.RAG_BACKEND_DIR / "logs"
 
 
 def mask_number(number: str) -> str:
@@ -30,8 +34,20 @@ def call_dir(call_id: str) -> Path | None:
     log folder can be asked for."""
     if not CALL_ID.fullmatch(call_id or ""):
         return None
-    found = sorted(p for p in LOGS_DIR.glob(f"*/{call_id}") if p.is_dir())
-    return found[-1] if found else None
+    for root in (LOGS_DIR, CHAT_LOGS_DIR):
+        found = sorted(p for p in root.glob(f"*/{call_id}") if p.is_dir()) if root.exists() else []
+        if found:
+            return found[-1]
+    return None
+
+
+def channel_of(folder: Path) -> str:
+    """"phone", "website voice" or "website chat", from where the folder lives and what it holds."""
+    if folder.name.startswith("phone-"):
+        return "phone"
+    if CHAT_LOGS_DIR in folder.parents:
+        return "website chat"
+    return "website voice"
 
 
 def _json(path: Path):
@@ -103,8 +119,11 @@ def _summary(folder: Path) -> dict:
         ended = datetime.fromtimestamp(folder.stat().st_mtime, timezone.utc)
     started = _parse(meta.get("started_at")) or (ended - timedelta(seconds=duration or 0))
     messages = transcript.get("messages") or []
+    first_user = next((m.get("content") for m in messages if m.get("role") == "user" and m.get("content")), "")
     return {
         "id": folder.name,
+        "channel": channel_of(folder),
+        "first_question": (first_user or "")[:140],
         "started_at": started.isoformat(),
         "ended_at": ended.isoformat(),
         "duration_s": duration,
@@ -143,7 +162,7 @@ def call_detail(call_id: str) -> dict | None:
         **_summary(folder),
         "meta": meta,
         "record": _json(folder / "call_record.json"),
-        "sentiment": sentiment.judged(folder),
+        "sentiment": sentiment.judged(folder, website=channel_of(folder) != "phone"),
         "audio": _audio(folder / "audio.wav") if (folder / "audio.wav").exists() else None,
         "transcript": transcript.get("messages") or [],
     }

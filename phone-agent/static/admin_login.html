@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agni AI admin: sign in</title>
+<style>
+  :root { --ink:#1c1c1e; --muted:#6e6e73; --line:#e8e7e4; --bg:#f5f5f3; }
+  html, body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 25rem; margin: 14vh auto; padding: 32px 28px; background:#fff; border:1px solid var(--line); border-radius: 16px; text-align:center; }
+  .logo { width:40px; height:40px; border-radius:11px; background:#0B1E3D; color:#fff; display:inline-grid; place-items:center; font-weight:700; }
+  h1 { font-size: 20px; margin: 14px 0 4px; } p { color:var(--muted); margin: 0 0 22px; }
+  #g { display:flex; justify-content:center; min-height:44px; }
+  .or { color:var(--muted); font-size:13px; margin:18px 0; display:flex; align-items:center; gap:10px; }
+  .or::before, .or::after { content:""; flex:1; height:1px; background:var(--line); }
+  form { display:flex; flex-direction:column; gap:10px; text-align:left; }
+  label { font-size:13px; color:var(--muted); display:flex; flex-direction:column; gap:4px; }
+  input { padding:10px 12px; border:1px solid var(--line); border-radius:9px; font:inherit; color:var(--ink); background:#fbfbfa; }
+  button.go { padding:10px 12px; border:0; border-radius:9px; background:#0B1E3D; color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button.go:disabled { opacity:.6; cursor:default; }
+  #err { color:#b42318; margin-top:16px; min-height:1.4em; font-size:14px; }
+</style></head>
+<body><main>
+  <div class="logo">A</div>
+  <h1>Agni AI admin</h1>
+  <p>Sign in to see calls, chats and leads.</p>
+  <div id="g"></div>
+  <div class="or" id="or" hidden>or</div>
+  <form id="pw">
+    <label>Email<input id="email" type="email" autocomplete="username" required></label>
+    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+    <button class="go" id="go" type="submit">Sign in</button>
+  </form>
+  <div id="err" role="alert"></div>
+</main>
+<script>
+  const err = document.getElementById('err');
+  const CLIENT_ID = '__GOOGLE_CLIENT_ID__';
+
+  // Email and password.
+  document.getElementById('pw').onsubmit = async (e) => {
+    e.preventDefault(); err.textContent = '';
+    const go = document.getElementById('go'); go.disabled = true;
+    try {
+      const r = await fetch('/admin/api/login-password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: document.getElementById('email').value.trim(), password: document.getElementById('password').value})});
+      if (r.ok) { location.reload(); return; }
+      err.textContent = (await r.json()).detail || 'Sign-in failed.';
+    } catch (x) { err.textContent = 'Could not reach the server. Try again.'; }
+    go.disabled = false;
+  };
+
+  // Google: only when the server has a client id. The button hands us a signed token for whoever
+  // clicked; the server checks it with Google and against the list of allowed people.
+  if (CLIENT_ID) {
+    document.getElementById('or').hidden = false;
+    const tag = document.createElement('script'); tag.src = 'https://accounts.google.com/gsi/client'; tag.async = true;
+    tag.onload = () => {
+      google.accounts.id.initialize({
+        client_id: CLIENT_ID,
+        callback: async (resp) => {
+          err.textContent = '';
+          try {
+            const r = await fetch('/admin/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                      body: JSON.stringify({credential: resp.credential})});
+            if (r.ok) { location.reload(); return; }
+            err.textContent = (await r.json()).detail || 'Sign-in failed.';
+          } catch (x) { err.textContent = 'Could not reach the server. Try again.'; }
+        },
+      });
+      google.accounts.id.renderButton(document.getElementById('g'), {theme: 'outline', size: 'large', text: 'signin_with'});
+    };
+    document.head.appendChild(tag);
+  }
+</script></body></html>

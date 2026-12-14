@@ -1,0 +1,25 @@
+/* Admin dashboard additions (admin.js). The page's own variables come from test.html. */
+.whoami { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.whoami .who-mail { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head-tools .search { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); font-size: 14px; color: var(--ink); width: 15rem; }
+.head-tools a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+/* Staff look but do not change: the server refuses these anyway, the buttons are just not shown. */
+body.role-staff #cCreate,
+body.role-staff #dAdd,
+body.role-staff #cpMenu,
+body.role-staff .tabs button[data-view="call"] { display: none !important; }
+@media (max-width: 760px) { .whoami .who-mail { display: none; } }
+/* Eight tabs and the signed-in chip: wrap instead of running off the page. */
+header.top { flex-wrap: wrap; }
+header.top .tabs { flex-wrap: wrap; }
+header.top .tabs button { white-space: nowrap; }
+.whoami { margin-left: auto; }
+/* dialogs (passwords, staff) */
+.dlg-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 50; }
+.dlg-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; width: min(26rem, 92vw); display: flex; flex-direction: column; gap: 12px; }
+.dlg-box h2 { margin: 0; font-size: 17px; }
+.dlg-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.dlg-box input, .dlg-box select { padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; font: inherit; color: var(--ink); background: var(--soft); }
+.dlg-note { margin: 0; color: var(--muted); font-size: 13px; }
+.dlg-msg { color: #b42318; font-size: 13px; min-height: 1.2em; }
+.dlg-row { display: flex; justify-content: flex-end; gap: 8px; }

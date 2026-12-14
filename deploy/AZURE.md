@@ -198,6 +198,56 @@ scp -i "$env:USERPROFILE\.ssh\act-agent-vm_key.pem" -r "azureuser@20.244.2.204:A
 sqlite3 ~/ACT-Calling-Agent/erp-lookup/erp.db "delete from audit where caller like '90000000%' and result in ('verification_failed','locked_out');"
 ```
 
+## Admin dashboard sign-in (`/admin`)
+
+The admin dashboard (call history, website chats and calls, leads, campaigns, analytics, staff, audit log) is at
+`https://<server>/admin`. People sign in with **email and password**, or with **Google**, or either.
+
+**First, the session secret** in `~/ACT-Calling-Agent/.env` (needed for both ways), then restart `act-phone-agent`:
+
+```bash
+ADMIN_SESSION_SECRET=<32 or more random characters: python3 -c "import secrets; print(secrets.token_urlsafe(40))">
+```
+
+**Email and password (works with just the secret above):**
+
+1. Make the first administrator on the VM (it asks for the password; it is not typed on the command line):
+
+```bash
+cd ~/ACT-Calling-Agent/phone-agent && venv/bin/python manage_admin.py add you@example.com
+```
+
+2. Sign in at `/admin`. Open the **Staff** tab to add the others: email, role, and a first password you tell them yourself.
+   They must choose their own password at their first sign-in. The same tab resets passwords, disables, enables and
+   deletes accounts (the last active administrator cannot be removed). Five wrong passwords lock an account for 15 minutes.
+   `manage_admin.py list | passwd | disable | enable` does the same from the command line.
+
+**Google sign-in (optional, in addition):**
+
+1. In Google Cloud Console (any project): **APIs & Services → Credentials → Create credentials → OAuth client ID →
+   Web application**. Under **Authorised JavaScript origins** add the dashboard's address
+   (`https://agni-agent.centralindia.cloudapp.azure.com`, later the production address). No redirect address and no
+   client secret are needed. Copy the **Client ID**. If the consent screen asks, choose **External** (ordinary Gmail)
+   and set it to **In production**; "Testing" only lets named test users in.
+2. In `~/ACT-Calling-Agent/.env`, then restart `act-phone-agent`:
+
+```bash
+GOOGLE_CLIENT_ID=<the client id from step 1>
+ADMIN_ALLOWED_EMAILS=prakash@gmail.com:admin, staff1@gmail.com, staff2@gmail.com
+```
+
+   `:admin` marks an administrator; everyone else listed is staff. Anyone not listed (and without an account) is refused.
+   A person who has a password account can also use Google if the email matches.
+
+**Roles:** *administrator* can start and cancel campaigns, edit the do-not-call list, update sentiment, manage staff, open
+the audit log and use the browser test call; *staff* can look at everything else (calls, chats, leads, analytics).
+
+Until the secret and at least one way to sign in exist, `/admin` says "Admin sign-in is not set up". Notes: the dashboard
+reads the website's logs and leads copy from `~/ACT-Voice-Assistant/rag-backend/` (typed chats in `logs/`, leads in
+`data/leads.db`); every sign-in, transcript or recording opened and change made is in the audit log (kept 90 days).
+Accounts and the audit log are in `~/ACT-Calling-Agent/phone-agent/data/admin.db` (back it up with the rest of the data).
+On a public server set `ENABLE_TEST_PAGE=0` so the old `/test` page is off.
+
 ## Problems
 
 | What you see | What to do |

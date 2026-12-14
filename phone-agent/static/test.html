@@ -872,7 +872,8 @@ function badge(text, cls) { const b = el('span', 'pill ' + (cls || ''), words(te
 
 function renderOverview(d) {
   const box = $('dOverview'); box.innerHTML = ''; const rec = d.record || {}, meta = d.meta || {};
-  if (!d.record) box.appendChild(el('div', 'notice', 'No call record for this call. Records are made from 20 October 2026; older test calls have only the transcript and recording.'));
+  if (d.channel && d.channel !== 'phone') box.appendChild(el('div', 'notice', 'This is a conversation on the website (' + d.channel + '). Call records are made for phone calls only.'));
+  else if (!d.record) box.appendChild(el('div', 'notice', 'No call record for this call. Records are made from 20 October 2026; older test calls have only the transcript and recording.'));
   if (d.record && d.direction === 'outbound') {
     const ev = section(box, 'Evaluation');
     const out = rec.call_outcome, ocls = {visit_booked: 'ok', interested: 'ok', callback_requested: 'warn', transferred: 'warn', not_interested: 'bad', wrong_number: 'bad', voicemail: '', no_answer: ''}[out];
